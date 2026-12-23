@@ -22,6 +22,7 @@
                     <div class="clear-both"></div>
                 </div>
                 <div id="content" @scroll.passive="onContentScroll">
+                    <FailedSaveNotice />
                     <keep-alive :include="keptAliveTabs">
                         <component
                             :is="activeTabComponent"
@@ -59,6 +60,7 @@
 import { computed, nextTick, provide, reactive, ref, shallowRef, watch } from "vue";
 import { onKeyStroke, useMediaQuery } from "@vueuse/core";
 import ConnectButton from "./components/device-picker/ConnectButton.vue";
+import FailedSaveNotice from "./components/save-notice/FailedSaveNotice.vue";
 import GlobalDialogs from "./components/dialogs/GlobalDialogs.vue";
 import LogPanel from "./components/log/LogPanel.vue";
 import Sidebar from "./components/sidebar/Sidebar.vue";

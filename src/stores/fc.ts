@@ -659,6 +659,7 @@ export function createInitialState(): FcState {
             slider_gyro_valid: 1,
             slider_dterm_valid: 1,
         },
+        unsavedFailedWrite: false,
         wingConfig: {
             s_term: [0, 0, 0],
             spa_center: [0, 0, 0],

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { mspHelper } from "../../../../src/js/msp/MSPHelper";
 import { MspCancelledError } from "../../../../src/js/msp/mspErrors";
 import { useServosSave } from "../../../../src/composables/servos/useServosSave";
@@ -17,6 +18,8 @@ describe("useServosSave", () => {
     let order: string[];
 
     beforeEach(() => {
+        // runSave records a failed save in the FC store
+        setActivePinia(createPinia());
         // reset, not clear: a failure stubbed in one test must not leak into the next
         vi.resetAllMocks();
         order = [];

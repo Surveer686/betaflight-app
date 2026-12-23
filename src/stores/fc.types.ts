@@ -865,4 +865,10 @@ export interface FcState {
     vtxConfig: VtxConfig;
     vtxDeviceStatus: VtxDeviceStatus | null;
     wingConfig: WingConfig;
+    /**
+     * A save failed after it may have sent writes to the FC on this connection, so the FC RAM can
+     * hold settings that are not in the EEPROM (#5974). Part of the state so that resetState(),
+     * which runs on disconnect and on the reconnect after a reboot, clears it.
+     */
+    unsavedFailedWrite: boolean;
 }

@@ -19,8 +19,12 @@
  * If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { nextTick } from "vue";
 import { useSaving, withSaveFailureMessage } from "../../src/composables/useSaving";
+import { useFlightControllerStore } from "../../src/stores/fc";
+import { useDialogStore } from "../../src/stores/dialog";
 import { MspCancelledError } from "../../src/js/msp/mspErrors";
 import { gui_log } from "../../src/js/gui_log";
 
@@ -30,6 +34,10 @@ vi.mock("../../src/js/localization", () => ({
 }));
 
 describe("useSaving", () => {
+    beforeEach(() => {
+        setActivePinia(createPinia());
+    });
+
     afterEach(() => {
         vi.clearAllMocks();
         vi.restoreAllMocks();
@@ -61,6 +69,8 @@ describe("useSaving", () => {
                 throw new Error("boom");
             }),
         ).resolves.toBe(false);
+        // A reboot clears the failed-save mark; without it the next save would wait for a confirmation.
+        useFlightControllerStore().resetState();
         await expect(
             runSave(async () => {
                 throw new MspCancelledError("cancelled");
@@ -175,6 +185,143 @@ describe("useSaving", () => {
             expect(tagged).toBeInstanceOf(Error);
             expect(tagged.cause).toBe("boom");
             expect(gui_log).toHaveBeenCalledWith("Could not set the port");
+        });
+    });
+    describe("a save that failed after it may have reached the FC (#5974)", () => {
+        /** Answer the question runSave opened, the way a click on its button would. */
+        function answer(button: "yes" | "no") {
+            const dialog = useDialogStore().activeDialog;
+            expect(dialog?.type).toBe("YesNoDialog");
+            (dialog!.listeners[button] as () => void)();
+        }
+
+        /** Let runSave reach the point where it waits for the answer. */
+        async function settle() {
+            await nextTick();
+            await Promise.resolve();
+        }
+
+        beforeEach(() => {
+            vi.spyOn(console, "error").mockImplementation(() => {});
+        });
+
+        it("marks the connection on a genuine failure", async () => {
+            const { runSave } = useSaving();
+
+            await runSave(() => Promise.reject(new Error("port refused")));
+
+            expect(useFlightControllerStore().unsavedFailedWrite).toBe(true);
+        });
+
+        it("does not mark the connection on an MSP cancellation or a completed save", async () => {
+            const { runSave } = useSaving();
+
+            await runSave(() => Promise.reject(new MspCancelledError()));
+            await runSave(async () => {});
+
+            expect(useFlightControllerStore().unsavedFailedWrite).toBe(false);
+        });
+
+        it("marks the connection from any tab's save, since the FC RAM is shared", async () => {
+            const sensors = useSaving();
+            const pidTuning = useSaving();
+
+            await sensors.runSave(() => Promise.reject(new Error("boom")));
+            const next = vi.fn<() => Promise<void>>().mockResolvedValue();
+            const pending = pidTuning.runSave(next);
+            await settle();
+
+            expect(useDialogStore().activeDialog?.type).toBe("YesNoDialog");
+            expect(next).not.toHaveBeenCalled();
+            answer("no");
+            await pending;
+        });
+
+        it("does not start the save when the user declines, and frees the save lock", async () => {
+            useFlightControllerStore().unsavedFailedWrite = true;
+            const { isSaving, runSave } = useSaving();
+            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
+
+            const pending = runSave(fn);
+            await settle();
+            expect(isSaving.value).toBe(true);
+            answer("no");
+
+            await expect(pending).resolves.toBe(false);
+            expect(fn).not.toHaveBeenCalled();
+            expect(isSaving.value).toBe(false);
+            expect(useFlightControllerStore().unsavedFailedWrite).toBe(true);
+            expect(useDialogStore().activeDialog).toBeNull();
+        });
+
+        it("runs the save when the user confirms", async () => {
+            useFlightControllerStore().unsavedFailedWrite = true;
+            const { runSave } = useSaving();
+            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
+
+            const pending = runSave(fn);
+            await settle();
+            answer("yes");
+
+            await expect(pending).resolves.toBe(true);
+            expect(fn).toHaveBeenCalledTimes(1);
+        });
+
+        it("asks once when Save is pressed again while the question is open", async () => {
+            useFlightControllerStore().unsavedFailedWrite = true;
+            const dialogStore = useDialogStore();
+            const openSpy = vi.spyOn(dialogStore, "open");
+            const { runSave } = useSaving();
+            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
+
+            const first = runSave(fn);
+            await settle();
+            await expect(runSave(fn)).resolves.toBe(false);
+            answer("yes");
+            await first;
+
+            expect(openSpy).toHaveBeenCalledTimes(1);
+            expect(fn).toHaveBeenCalledTimes(1);
+        });
+
+        it("gives up without saving when the connection resets while the question is open", async () => {
+            const fcStore = useFlightControllerStore();
+            fcStore.unsavedFailedWrite = true;
+            const { isSaving, runSave } = useSaving();
+            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
+
+            const pending = runSave(fn);
+            await settle();
+            fcStore.resetState();
+
+            await expect(pending).resolves.toBe(false);
+            expect(fn).not.toHaveBeenCalled();
+            expect(isSaving.value).toBe(false);
+            expect(useDialogStore().activeDialog).toBeNull();
+        });
+
+        it("leaves a dialog that replaced the question open when the connection resets", async () => {
+            const fcStore = useFlightControllerStore();
+            const dialogStore = useDialogStore();
+            fcStore.unsavedFailedWrite = true;
+            const { runSave } = useSaving();
+
+            const pending = runSave(vi.fn<() => Promise<void>>().mockResolvedValue());
+            await settle();
+            dialogStore.open("RebootDialog");
+            fcStore.resetState();
+
+            await expect(pending).resolves.toBe(false);
+            expect(dialogStore.activeDialog?.type).toBe("RebootDialog");
+        });
+
+        it("is cleared by the FC state reset a disconnect or reboot runs", () => {
+            const fcStore = useFlightControllerStore();
+            fcStore.unsavedFailedWrite = true;
+
+            fcStore.resetState();
+
+            expect(fcStore.unsavedFailedWrite).toBe(false);
         });
     });
 });

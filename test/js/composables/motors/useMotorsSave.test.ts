@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { ref, type Ref } from "vue";
+import { createPinia, setActivePinia } from "pinia";
 import MSP from "../../../../src/js/msp";
 import MSPCodes from "../../../../src/js/msp/MSPCodes";
 import { mspHelper } from "../../../../src/js/msp/MSPHelper";
@@ -41,6 +42,8 @@ describe("useMotorsSave", () => {
     let analyticsChanges: Ref<Record<string, unknown>>;
 
     beforeEach(() => {
+        // runSave records a failed save in the FC store
+        setActivePinia(createPinia());
         // reset, not clear: a failure stubbed in one test must not leak into the next
         vi.resetAllMocks();
         vi.useFakeTimers();

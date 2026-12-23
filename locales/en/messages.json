@@ -2039,6 +2039,24 @@
     "configurationSaveFailed": {
         "message": "Failed to save configuration"
     },
+    "failedSaveNoticeTitle": {
+        "message": "A save failed"
+    },
+    "failedSaveNoticeText": {
+        "message": "The flight controller can hold settings that are not saved. Reboot it to discard them."
+    },
+    "failedSaveNoticeReboot": {
+        "message": "Reboot without saving"
+    },
+    "saveAfterFailedWriteTitle": {
+        "message": "An earlier save failed"
+    },
+    "saveAfterFailedWriteText": {
+        "message": "An earlier save failed part-way, so the flight controller can hold settings that are not saved. This save also stores them. To discard them instead, reboot without saving first."
+    },
+    "saveAfterFailedWriteConfirm": {
+        "message": "Save anyway"
+    },
     "configurationEepromSaved": {
         "message": "$t(eeprom_saved_ok.message)",
         "description": "Don't translate!!!"
