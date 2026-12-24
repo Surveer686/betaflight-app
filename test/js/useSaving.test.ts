@@ -25,6 +25,7 @@ import { nextTick } from "vue";
 import { useSaving, withSaveFailureMessage } from "../../src/composables/useSaving";
 import { useFlightControllerStore } from "../../src/stores/fc";
 import { useDialogStore } from "../../src/stores/dialog";
+import { useConnectionStore } from "../../src/stores/connection";
 import { MspCancelledError } from "../../src/js/msp/mspErrors";
 import { gui_log } from "../../src/js/gui_log";
 
@@ -203,6 +204,7 @@ describe("useSaving", () => {
 
         beforeEach(() => {
             vi.spyOn(console, "error").mockImplementation(() => {});
+            useConnectionStore().connectedTo = "COM3";
         });
 
         it("marks the connection on a genuine failure", async () => {
@@ -313,6 +315,54 @@ describe("useSaving", () => {
 
             await expect(pending).resolves.toBe(false);
             expect(dialogStore.activeDialog?.type).toBe("RebootDialog");
+        });
+
+        it("gives up without saving, and keeps the new dialog, when another dialog replaces the question", async () => {
+            useFlightControllerStore().unsavedFailedWrite = true;
+            const dialogStore = useDialogStore();
+            const { isSaving, runSave } = useSaving();
+            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
+
+            const pending = runSave(fn);
+            await settle();
+            // The CLI panel (Ctrl+I) opens like this, without a connection reset.
+            dialogStore.open("InteractiveDialog");
+
+            await expect(pending).resolves.toBe(false);
+            expect(fn).not.toHaveBeenCalled();
+            expect(isSaving.value).toBe(false);
+            expect(dialogStore.activeDialog?.type).toBe("InteractiveDialog");
+            expect(useFlightControllerStore().unsavedFailedWrite).toBe(true);
+        });
+
+        it("gives up without saving when something else closes the question", async () => {
+            useFlightControllerStore().unsavedFailedWrite = true;
+            const { isSaving, runSave } = useSaving();
+            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
+
+            const pending = runSave(fn);
+            await settle();
+            useDialogStore().close();
+
+            await expect(pending).resolves.toBe(false);
+            expect(fn).not.toHaveBeenCalled();
+            expect(isSaving.value).toBe(false);
+        });
+
+        it("does not mark a connection that the failure already tore down", async () => {
+            const fcStore = useFlightControllerStore();
+            const connectionStore = useConnectionStore();
+            const { runSave } = useSaving();
+
+            // A dead-link timeout: the teardown resets the FC state and drops the link before
+            // the rejected MSP request reaches runSave.
+            await runSave(async () => {
+                fcStore.resetState();
+                connectionStore.connectedTo = false;
+                throw new Error("MSP timeout");
+            });
+
+            expect(fcStore.unsavedFailedWrite).toBe(false);
         });
 
         it("is cleared by the FC state reset a disconnect or reboot runs", () => {

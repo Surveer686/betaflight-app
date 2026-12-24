@@ -21,6 +21,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import MSP from "@/js/msp";
 import MSPCodes from "@/js/msp/MSPCodes";
 import { MspCancelledError } from "@/js/msp/mspErrors";
@@ -52,6 +53,8 @@ function deferred() {
 
 describe("Ports toolbar saving state", () => {
     beforeEach(() => {
+        // runSave reads the connection store before it records a failed save
+        setActivePinia(createPinia());
         vi.resetAllMocks();
         vi.mocked(MSP.promise).mockResolvedValue(undefined);
         saveToEeprom.mockResolvedValue(undefined);

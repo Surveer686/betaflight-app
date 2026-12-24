@@ -25,6 +25,7 @@ import { gui_log } from "../js/gui_log";
 import { i18n } from "../js/localization";
 import { useFlightControllerStore } from "../stores/fc";
 import { useDialogStore } from "../stores/dialog";
+import { useConnectionStore } from "../stores/connection";
 import { useDialog } from "./useDialog";
 
 /** An error carrying the message runSave shows in place of the generic one. */
@@ -68,16 +69,22 @@ export interface RunSaveOptions {
 
 /**
  * Ask before a save while an earlier save on this connection failed part-way: the EEPROM write of
- * this save also persists whatever the failed one left in the FC RAM. Resolves false, and closes
- * the question, if the connection resets meanwhile, since the reset ends the risk and a dialog
- * that replaced this one (the reboot dialog) would otherwise leave the save waiting for ever.
+ * this save also persists whatever the failed one left in the FC RAM. Resolves false when the
+ * question goes away without an answer, since the save would otherwise hold its lock for ever:
+ * when the connection resets (which also ends the risk), or when another dialog replaces or closes
+ * the question (only one dialog shows at a time, and the CLI panel opens without a reset).
  */
 function confirmSaveAfterFailedWrite(): Promise<boolean> {
     const fcStore = useFlightControllerStore();
     const dialogStore = useDialogStore();
     return new Promise((resolve) => {
+        let settled = false;
         let stopWatching = () => {};
         const settle = (yes: boolean) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
             stopWatching();
             resolve(yes);
         };
@@ -91,7 +98,7 @@ function confirmSaveAfterFailedWrite(): Promise<boolean> {
         // Compared by identity: dialog ids come from Date.now(), so a dialog opened in the same
         // millisecond shares the id.
         const question = toRaw(dialogStore.activeDialog);
-        stopWatching = watch(
+        const stopFlag = watch(
             () => fcStore.unsavedFailedWrite,
             (pending) => {
                 if (!pending) {
@@ -103,6 +110,22 @@ function confirmSaveAfterFailedWrite(): Promise<boolean> {
             },
             { flush: "sync" },
         );
+        const stopDialog = watch(
+            () => toRaw(dialogStore.activeDialog),
+            (active) => {
+                if (active === question) {
+                    return;
+                }
+                // A Yes or No click closes the question before it calls its handler, so wait for
+                // the handler before treating the close as unanswered. A replacing dialog stays.
+                queueMicrotask(() => settle(false));
+            },
+            { flush: "sync" },
+        );
+        stopWatching = () => {
+            stopFlag();
+            stopDialog();
+        };
     });
 }
 
@@ -161,8 +184,12 @@ export function useSaving(): Saving {
             // details, the log toast tells the user the configuration did not stick — in the
             // step's own words when it tagged the error, so nothing else needs to toast.
             // Set even when the failure came before the first write: runSave cannot tell, and a
-            // needless reboot costs less than persisting writes the user did not confirm.
-            fcStore.unsavedFailedWrite = true;
+            // needless reboot costs less than persisting writes the user did not confirm. Not set
+            // when the link is gone: a dead-link teardown resets the FC state before this rejection
+            // lands, and the FC RAM it would warn about is discarded with that connection.
+            if (useConnectionStore().connectedTo) {
+                fcStore.unsavedFailedWrite = true;
+            }
             console.error("Save failed:", e);
             gui_log(saveFailureMessageOf(e) ?? i18n.getMessage("configurationSaveFailed"));
             onError?.(e);
