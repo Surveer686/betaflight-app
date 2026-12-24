@@ -6,8 +6,8 @@
         variant="subtle"
         icon="i-lucide-triangle-alert"
         role="alert"
-        :title="i18n.getMessage('failedSaveNoticeTitle')"
-        :description="i18n.getMessage('failedSaveNoticeText')"
+        :title="t('failedSaveNoticeTitle')"
+        :description="t('failedSaveNoticeText')"
         :actions="actions"
     />
 </template>
@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ButtonProps } from "@nuxt/ui";
-import { i18n } from "@/js/localization";
+import { useTranslation } from "i18next-vue";
 import { useFlightControllerStore } from "@/stores/fc";
 import { useReboot } from "@/composables/useReboot";
 
@@ -24,10 +24,11 @@ import { useReboot } from "@/composables/useReboot";
 // holds; the reconnect resets the FC state, which hides the notice.
 const fcStore = useFlightControllerStore();
 const { reboot } = useReboot();
+const { t } = useTranslation();
 
 const actions = computed<ButtonProps[]>(() => [
     {
-        label: i18n.getMessage("failedSaveNoticeReboot"),
+        label: t("failedSaveNoticeReboot"),
         color: "warning",
         variant: "solid",
         onClick: () => {

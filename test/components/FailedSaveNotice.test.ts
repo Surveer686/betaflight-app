@@ -28,7 +28,12 @@ import { useFlightControllerStore } from "../../src/stores/fc";
 const reboot = vi.fn();
 const saveToEeprom = vi.fn();
 vi.mock("../../src/composables/useReboot", () => ({ useReboot: () => ({ reboot, saveToEeprom }) }));
-vi.mock("../../src/js/localization", () => ({ i18n: { getMessage: (key: string) => `t:${key}` } }));
+// The language is a ref, as in i18next-vue, so a test can switch it under a mounted notice.
+const { language } = await vi.hoisted(async () => {
+    const { ref } = await import("vue");
+    return { language: ref("t") };
+});
+vi.mock("i18next-vue", () => ({ useTranslation: () => ({ t: (key: string) => `${language.value}:${key}` }) }));
 
 import FailedSaveNotice from "../../src/components/save-notice/FailedSaveNotice.vue";
 
@@ -62,6 +67,7 @@ describe("FailedSaveNotice", () => {
     beforeEach(() => {
         setActivePinia(createPinia());
         vi.clearAllMocks();
+        language.value = "t";
     });
 
     it("stays hidden while no save failed on this connection", () => {
@@ -91,5 +97,17 @@ describe("FailedSaveNotice", () => {
 
         expect(reboot).toHaveBeenCalledTimes(1);
         expect(saveToEeprom).not.toHaveBeenCalled();
+    });
+
+    it("follows a language change while it is showing", async () => {
+        useFlightControllerStore().unsavedFailedWrite = true;
+        const wrapper = mountNotice();
+
+        language.value = "de";
+        await nextTick();
+
+        expect(wrapper.text()).toContain("de:failedSaveNoticeTitle");
+        expect(wrapper.text()).toContain("de:failedSaveNoticeText");
+        expect(wrapper.find("button").text()).toBe("de:failedSaveNoticeReboot");
     });
 });
