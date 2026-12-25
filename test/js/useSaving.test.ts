@@ -267,6 +267,8 @@ describe("useSaving", () => {
 
             await expect(pending).resolves.toBe(true);
             expect(fn).toHaveBeenCalledTimes(1);
+            // Settings applied only at boot still need the reboot, so a completed save keeps the mark.
+            expect(useFlightControllerStore().unsavedFailedWrite).toBe(true);
         });
 
         it("asks once when Save is pressed again while the question is open", async () => {
@@ -315,38 +317,6 @@ describe("useSaving", () => {
 
             await expect(pending).resolves.toBe(false);
             expect(dialogStore.activeDialog?.type).toBe("RebootDialog");
-        });
-
-        it("gives up without saving, and keeps the new dialog, when another dialog replaces the question", async () => {
-            useFlightControllerStore().unsavedFailedWrite = true;
-            const dialogStore = useDialogStore();
-            const { isSaving, runSave } = useSaving();
-            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
-
-            const pending = runSave(fn);
-            await settle();
-            // The CLI panel (Ctrl+I) opens like this, without a connection reset.
-            dialogStore.open("InteractiveDialog");
-
-            await expect(pending).resolves.toBe(false);
-            expect(fn).not.toHaveBeenCalled();
-            expect(isSaving.value).toBe(false);
-            expect(dialogStore.activeDialog?.type).toBe("InteractiveDialog");
-            expect(useFlightControllerStore().unsavedFailedWrite).toBe(true);
-        });
-
-        it("gives up without saving when something else closes the question", async () => {
-            useFlightControllerStore().unsavedFailedWrite = true;
-            const { isSaving, runSave } = useSaving();
-            const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
-
-            const pending = runSave(fn);
-            await settle();
-            useDialogStore().close();
-
-            await expect(pending).resolves.toBe(false);
-            expect(fn).not.toHaveBeenCalled();
-            expect(isSaving.value).toBe(false);
         });
 
         it("does not mark a connection that the failure already tore down", async () => {

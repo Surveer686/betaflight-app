@@ -2052,7 +2052,7 @@
         "message": "An earlier save failed"
     },
     "saveAfterFailedWriteText": {
-        "message": "An earlier save failed part-way, so the flight controller can hold settings that are not saved. This save also stores them. To discard them instead, reboot without saving first."
+        "message": "An earlier save failed, so the flight controller can hold settings that are not saved. This save also stores them. To discard them, select Cancel and then select Reboot without saving in the notice."
     },
     "saveAfterFailedWriteConfirm": {
         "message": "Save anyway"

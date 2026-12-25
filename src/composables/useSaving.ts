@@ -68,64 +68,42 @@ export interface RunSaveOptions {
 }
 
 /**
- * Ask before a save while an earlier save on this connection failed part-way: the EEPROM write of
- * this save also persists whatever the failed one left in the FC RAM. Resolves false when the
- * question goes away without an answer, since the save would otherwise hold its lock for ever:
- * when the connection resets (which also ends the risk), or when another dialog replaces or closes
- * the question (only one dialog shows at a time, and the CLI panel opens without a reset).
+ * Ask before a save while an earlier save on this connection failed: the EEPROM write of this
+ * save also persists whatever the failed one left in the FC RAM. Resolves false when the
+ * connection resets while the question is open, which also ends the risk.
  */
 function confirmSaveAfterFailedWrite(): Promise<boolean> {
     const fcStore = useFlightControllerStore();
     const dialogStore = useDialogStore();
-    return new Promise((resolve) => {
-        let settled = false;
-        let stopWatching = () => {};
-        const settle = (yes: boolean) => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            stopWatching();
-            resolve(yes);
-        };
-        useDialog().openYesNo(
-            i18n.getMessage("saveAfterFailedWriteTitle"),
-            i18n.getMessage("saveAfterFailedWriteText"),
-            () => settle(true),
-            () => settle(false),
-            { yesText: i18n.getMessage("saveAfterFailedWriteConfirm"), destructive: true },
-        );
-        // Compared by identity: dialog ids come from Date.now(), so a dialog opened in the same
-        // millisecond shares the id.
-        const question = toRaw(dialogStore.activeDialog);
-        const stopFlag = watch(
+    let stopWatching = () => {};
+    const reset = new Promise<boolean>((resolve) => {
+        stopWatching = watch(
             () => fcStore.unsavedFailedWrite,
             (pending) => {
                 if (!pending) {
-                    if (question && toRaw(dialogStore.activeDialog) === question) {
-                        dialogStore.close();
-                    }
-                    settle(false);
+                    resolve(false);
                 }
             },
             { flush: "sync" },
         );
-        const stopDialog = watch(
-            () => toRaw(dialogStore.activeDialog),
-            (active) => {
-                if (active === question) {
-                    return;
-                }
-                // A Yes or No click closes the question before it calls its handler, so wait for
-                // the handler before treating the close as unanswered. A replacing dialog stays.
-                queueMicrotask(() => settle(false));
-            },
-            { flush: "sync" },
-        );
-        stopWatching = () => {
-            stopFlag();
-            stopDialog();
-        };
+    });
+    const answer = useDialog().showYesNo(
+        i18n.getMessage("saveAfterFailedWriteTitle"),
+        i18n.getMessage("saveAfterFailedWriteText"),
+        {
+            yesText: i18n.getMessage("saveAfterFailedWriteConfirm"),
+            noText: i18n.getMessage("cancel"),
+            destructive: true,
+        },
+    );
+    // Compared by identity: dialog ids come from Date.now(), so two dialogs can share one.
+    const question = toRaw(dialogStore.activeDialog);
+    return Promise.race([answer, reset]).finally(() => {
+        stopWatching();
+        // After a reset the question is still open, unless another dialog (the reboot one) replaced it.
+        if (!fcStore.unsavedFailedWrite && toRaw(dialogStore.activeDialog) === question) {
+            dialogStore.close();
+        }
     });
 }
 
@@ -148,8 +126,8 @@ export function useSaving(): Saving {
      * (queue cleared by a tab switch / reboot-disconnect) is swallowed silently. Any other
      * error is logged to the console and surfaced to the user once in the log toast — with
      * the step's own words when it was tagged via withSaveFailureMessage, otherwise as the
-     * uniform "save failed" message; `onError` then runs for tab-specific follow-up (state
-     * rollback, re-enabling controls) — it does not need to log or notify again.
+     * uniform "save failed" message; `onError` then runs for tab-specific follow-up (re-enabling
+     * controls, say) — it does not need to log or notify again.
      *
      * A genuine failure also marks the connection as holding unsaved writes (#5974): the FC RAM
      * may hold part of this save while the EEPROM does not. Until a reboot clears the mark, the
