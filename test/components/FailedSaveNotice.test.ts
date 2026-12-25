@@ -21,13 +21,17 @@
 
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { defineComponent, h, nextTick, type PropType } from "vue";
+import { nextTick } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useFlightControllerStore } from "../../src/stores/fc";
+import { useConnectionStore } from "../../src/stores/connection";
 
 const reboot = vi.fn();
-const saveToEeprom = vi.fn();
-vi.mock("../../src/composables/useReboot", () => ({ useReboot: () => ({ reboot, saveToEeprom }) }));
+const tabSwitchCleanup = vi.fn<(callback: () => void) => void>();
+vi.mock("../../src/composables/useReboot", () => ({ useReboot: () => ({ reboot }) }));
+vi.mock("../../src/js/tab_adapters", () => ({
+    tabSwitchCleanup: (callback: () => void) => tabSwitchCleanup(callback),
+}));
 // The language is a ref, as in i18next-vue, so a test can switch it under a mounted notice.
 const { language } = await vi.hoisted(async () => {
     const { ref } = await import("vue");
@@ -37,30 +41,8 @@ vi.mock("i18next-vue", () => ({ useTranslation: () => ({ t: (key: string) => `${
 
 import FailedSaveNotice from "../../src/components/save-notice/FailedSaveNotice.vue";
 
-interface AlertAction {
-    label: string;
-    onClick: () => void;
-}
-
-// Renders the title, the text and one button per action, the parts the user sees and clicks.
-const AlertStub = defineComponent({
-    props: {
-        title: String,
-        description: String,
-        actions: { type: Array as PropType<AlertAction[]>, default: () => [] },
-    },
-    setup(props) {
-        return () =>
-            h("div", { class: "alert" }, [
-                h("p", props.title),
-                h("p", props.description),
-                ...props.actions.map((action) => h("button", { onClick: action.onClick }, action.label)),
-            ]);
-    },
-});
-
 function mountNotice() {
-    return mount(FailedSaveNotice, { global: { stubs: { UAlert: AlertStub } } });
+    return mount(FailedSaveNotice);
 }
 
 describe("FailedSaveNotice", () => {
@@ -71,7 +53,7 @@ describe("FailedSaveNotice", () => {
     });
 
     it("stays hidden while no save failed on this connection", () => {
-        expect(mountNotice().find(".alert").exists()).toBe(false);
+        expect(mountNotice().find(".failed-save-notice").exists()).toBe(false);
     });
 
     it("appears when a save fails and goes away when the reconnect resets the FC state", async () => {
@@ -84,10 +66,22 @@ describe("FailedSaveNotice", () => {
 
         fcStore.resetState();
         await nextTick();
-        expect(wrapper.find(".alert").exists()).toBe(false);
+        expect(wrapper.find(".failed-save-notice").exists()).toBe(false);
     });
 
-    it("reboots without writing the EEPROM when the user asks for the reboot", async () => {
+    it("stays hidden while the port is in CLI mode, where the FC ignores MSP_REBOOT", async () => {
+        const connectionStore = useConnectionStore();
+        useFlightControllerStore().unsavedFailedWrite = true;
+        connectionStore.cliActive = true;
+        const wrapper = mountNotice();
+        expect(wrapper.find(".failed-save-notice").exists()).toBe(false);
+
+        connectionStore.cliActive = false;
+        await nextTick();
+        expect(wrapper.find(".failed-save-notice").exists()).toBe(true);
+    });
+
+    it("reboots only once the active tab has finished its cleanup", async () => {
         useFlightControllerStore().unsavedFailedWrite = true;
         const wrapper = mountNotice();
 
@@ -95,8 +89,11 @@ describe("FailedSaveNotice", () => {
         expect(button.text()).toBe("t:failedSaveNoticeReboot");
         await button.trigger("click");
 
+        expect(tabSwitchCleanup).toHaveBeenCalledTimes(1);
+        expect(reboot).not.toHaveBeenCalled();
+
+        tabSwitchCleanup.mock.calls[0][0]();
         expect(reboot).toHaveBeenCalledTimes(1);
-        expect(saveToEeprom).not.toHaveBeenCalled();
     });
 
     it("follows a language change while it is showing", async () => {

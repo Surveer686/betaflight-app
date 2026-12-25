@@ -20,7 +20,7 @@
 -->
 <template>
     <UAlert
-        v-if="fcStore.unsavedFailedWrite"
+        v-if="fcStore.unsavedFailedWrite && !connectionStore.cliActive"
         class="failed-save-notice"
         color="warning"
         variant="subtle"
@@ -37,12 +37,16 @@ import { computed } from "vue";
 import type { ButtonProps } from "@nuxt/ui";
 import { useTranslation } from "i18next-vue";
 import { useFlightControllerStore } from "@/stores/fc";
+import { useConnectionStore } from "@/stores/connection";
 import { useReboot } from "@/composables/useReboot";
+import { tabSwitchCleanup } from "@/js/tab_adapters";
 
 // Shown while a save on this connection failed after it may have reached the FC (#5974). The
 // reboot sends no EEPROM write, so the FC drops every unsaved write and runs what the EEPROM
-// holds; the reconnect resets the FC state, which hides the notice.
+// holds; the reconnect resets the FC state, which hides the notice. Hidden on the CLI tab: the
+// FC ignores MSP_REBOOT in CLI mode, and leaving that tab reboots it anyway.
 const fcStore = useFlightControllerStore();
+const connectionStore = useConnectionStore();
 const { reboot } = useReboot();
 const { t } = useTranslation();
 
@@ -52,7 +56,7 @@ const actions = computed<ButtonProps[]>(() => [
         color: "warning",
         variant: "solid",
         onClick: () => {
-            reboot();
+            tabSwitchCleanup(() => reboot());
         },
     },
 ]);
@@ -60,9 +64,6 @@ const actions = computed<ButtonProps[]>(() => [
 
 <style lang="less">
 .failed-save-notice {
-    position: sticky;
-    top: 0;
-    z-index: 10;
     margin-bottom: 0.5rem;
 }
 </style>
