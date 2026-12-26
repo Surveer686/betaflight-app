@@ -305,6 +305,8 @@ describe("useSaving", () => {
         });
 
         it("leaves a dialog that replaced the question open when the connection resets", async () => {
+            // Both dialogs get the same id, so only an identity check can tell them apart.
+            vi.spyOn(Date, "now").mockReturnValue(1);
             const fcStore = useFlightControllerStore();
             const dialogStore = useDialogStore();
             fcStore.unsavedFailedWrite = true;
