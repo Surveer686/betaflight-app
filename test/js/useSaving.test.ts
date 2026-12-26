@@ -204,7 +204,7 @@ describe("useSaving", () => {
 
         beforeEach(() => {
             vi.spyOn(console, "error").mockImplementation(() => {});
-            useConnectionStore().connectedTo = "COM3";
+            useConnectionStore().connectedTo = { type: "serial", id: "serial_1" };
         });
 
         it("marks the connection on a genuine failure", async () => {
@@ -328,7 +328,7 @@ describe("useSaving", () => {
             // the rejected MSP request reaches runSave.
             await runSave(async () => {
                 fcStore.resetState();
-                connectionStore.connectedTo = false;
+                connectionStore.connectedTo = null;
                 throw new Error("MSP timeout");
             });
 
